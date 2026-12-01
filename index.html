@@ -219,6 +219,11 @@ const ACTIVE_SCHEDULE = {
   4: ["15:15", "16:10"],  // Donnerstag
   5: ["13:00", "13:45"]   // Freitag
 };
+// Sonderzeiten für einzelne Tage (ersetzen an diesem Tag die normale Betriebszeit), Format "JJJJ-MM-TT": ["von", "bis"].
+// Beispiel: früher Feierabend. Alte Einträge können stehen bleiben, sie gelten nur an ihrem Datum.
+const SONDERZEITEN = {
+  "2026-12-01": ["14:15", "15:10"]   // Dienstag, einmalig Feierabend 15:00
+};
 // Testbetrieb: bis zu dieser Uhrzeit läuft der Monitor auch außerhalb der Betriebszeit ("" = aus).
 // Format "JJJJ-MM-TTTHH:MM", z. B. "2026-11-20T09:15". Läuft von selbst ab.
 const TESTBETRIEB_BIS = "";
@@ -369,7 +374,7 @@ function parseDeparture(x) {
 function isActive() {
   const n = new Date();
   if (TESTBETRIEB_BIS && n < new Date(TESTBETRIEB_BIS)) return true;
-  const win = ACTIVE_SCHEDULE[n.getDay()];
+  const win = SONDERZEITEN[n.toLocaleDateString("sv")] || ACTIVE_SCHEDULE[n.getDay()];
   if (!win) return false;
   const mins = n.getHours() * 60 + n.getMinutes();
   const [fh, fm] = win[0].split(":").map(Number);
