@@ -106,6 +106,8 @@
   #map .traffic-grob, #map .traffic-fein, #map .traffic-meldungen { position: absolute; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; }
   #map .map-title { position: absolute; left: 6px; top: 6px; z-index: 2; background: var(--accent); color: var(--dark); font-size: 12px; font-weight: 800; padding: 2px 7px; border-radius: 5px; }
   #map svg.walk { position: absolute; left: 0; top: 0; overflow: visible; }
+  #map .stop-sign, #map .walk-end { transition: opacity 0.6s; }
+  #map .wa-hidden { opacity: 0; }
   #map .stop-sign {
     position: absolute; background: #fff; color: var(--dark); border: 2px solid var(--dark); border-radius: 7px;
     padding: 1px 4px; font-size: 11px; font-weight: 800; white-space: nowrap; line-height: 1.15; text-align: center;
@@ -195,9 +197,15 @@ const ACCESS_ID = "";   // nur nötig, wenn API_PROXY leer ist (dann geht es dir
 // lat/lon: Lage der Haltestelle, linien: Schild auf der Fußweg-Karte, gehzeit: Minuten zu Fuß vom BTZ-Eingang
 const STOPS = [
   { name: "Lagerstraße",             id: "3024970", lat: 49.898842, lon: 8.619073, linien: ["X14", "X15"], gehzeit: 9 },
-  { name: "Rudolf-Diesel-Str./BTZ",  id: "3015845", lat: 49.900496, lon: 8.610165, linien: ["WE3", "WE4"], gehzeit: 3 },
-  { name: "Robert-Bosch-Straße/B42", id: "3024969", lat: 49.897881, lon: 8.609778, linien: ["WE1", "WE2"], gehzeit: 7 }
+  { name: "Rudolf-Diesel-Str./BTZ",  id: "3015845", lat: 49.900496, lon: 8.610165, linien: ["WE3", "WE4"], linienNeu: ["F", "FM"], gehzeit: 3 },
+  { name: "Robert-Bosch-Straße/B42", id: "3024969", lat: 49.897881, lon: 8.609778, linien: ["WE1", "WE2"], linienNeu: ["WE1", "WE2", "WE3", "WE4"], gehzeit: 7 }
 ];
+// Fahrplanwechsel: ab diesem Tag zeigen die Schilder auf der Fußweg-Karte "linienNeu" statt "linien" (Format "JJJJ-MM-TT").
+// Die Abfahrten selbst kommen immer aktuell vom RMV, hier geht es nur um die Schilder.
+const FAHRPLANWECHSEL = "2026-12-13";
+// Strichmännchen auf der Fußweg-Karte: läuft die Wege vom BTZ ab, danach erscheint das Schild der Haltestelle.
+// dauer: Sekunden für den längsten Weg (kürzere Wege entsprechend schneller fertig). zeigen: false = aus.
+const STRICHMAENNCHEN = { zeigen: true, dauer: 8 };
 
 // Darmstädter Hauptbahnhof: eigene Spalte, die hoch und runter scrollt. Auf null setzen zum Ausblenden.
 // products: Zugarten als Summe: ICE = 1, IC/EC = 2, Regionalzüge RE/RB = 4, S-Bahn = 8.
@@ -1023,6 +1031,7 @@ function buildWalkLayer(view, titleRect) {
   view.appendChild(svg);
 
   const badges = [];
+  walkAnim = [];
   const pathPts = [];   // Wegpunkte in Pixeln, damit Schilder die Wege nicht verdecken
   STOPS.forEach(s => {
     const f = FUSSWEGE[s.id];
@@ -1043,8 +1052,9 @@ function buildWalkLayer(view, titleRect) {
       pl.setAttribute("stroke-linecap", "round");
       svg.appendChild(pl);
     });
-    if (f.ende) badges.push({ cls: "walk-end", text: f.ende, p: pts[pts.length - 1] });
-    (f.treppen || []).forEach(t => badges.push({ cls: "walk-end " + (t.seite || ""), text: t.text, p: project(L, t.pos[0], t.pos[1]) }));
+    if (f.ende) badges.push({ id: s.id, cls: "walk-end", text: f.ende, p: pts[pts.length - 1] });
+    (f.treppen || []).forEach(t => badges.push({ id: s.id, cls: "walk-end " + (t.seite || ""), text: t.text, p: project(L, t.pos[0], t.pos[1]) }));
+    walkAnim.push({ id: s.id, pts, lines: [...svg.querySelectorAll("polyline")].slice(-2), show: [] });
   });
 
   // Haltestellenpunkte
@@ -1062,6 +1072,8 @@ function buildWalkLayer(view, titleRect) {
     const e = el("div", b.cls, b.text);
     e.style.left = b.p.x + "px"; e.style.top = b.p.y + "px";
     view.appendChild(e);
+    const a = walkAnim.find(w => w.id === b.id);
+    if (a) a.show.push(e);
     return e;
   });
 
@@ -1080,7 +1092,7 @@ function buildWalkLayer(view, titleRect) {
     const p = project(L, s.lat, s.lon);
     const sign = el("div", "stop-sign");
     sign.appendChild(el("div", "", shortName(s.name)));
-    (s.linien || []).forEach(l => sign.appendChild(el("span", "line", l)));
+    aktuelleLinien(s).forEach(l => sign.appendChild(el("span", "line", l)));
     if (s.gehzeit) sign.appendChild(el("span", "walk-min", s.gehzeit + " min"));
     view.appendChild(sign);
     const sw = sign.offsetWidth, sh = sign.offsetHeight, gap = 10;
@@ -1105,12 +1117,109 @@ function buildWalkLayer(view, titleRect) {
     }
     sign.style.left = chosen[0] + "px"; sign.style.top = chosen[1] + "px";
     taken.push(sign.getBoundingClientRect());
+    const a = walkAnim.find(w => w.id === s.id);
+    if (a) a.show.push(sign);
   });
+  walkSvg = svg;
+  if (mapView === "fusswege") startWalkAnim();
 
 }
 
+function aktuelleLinien(s) {
+  const neu = s.linienNeu && FAHRPLANWECHSEL && new Date().toLocaleDateString("sv") >= FAHRPLANWECHSEL;
+  return (neu ? s.linienNeu : s.linien) || [];
+}
+
+// Strichmännchen: Füße bei (0,0), Blickrichtung nach rechts; Beine und Arme schwingen mit "phase"
+function stickFigure(NS) {
+  const g = document.createElementNS(NS, "g");
+  g.setAttribute("class", "walker");
+  const parts = [];
+  [["#1C1F24", 6], ["#FF8D24", 3]].forEach(([c, w]) => {
+    const mk = (tag, attrs) => {
+      const e = document.createElementNS(NS, tag);
+      Object.keys(attrs).forEach(k => e.setAttribute(k, attrs[k]));
+      e.setAttribute("stroke", c); e.setAttribute("stroke-width", w); e.setAttribute("stroke-linecap", "round");
+      g.appendChild(e);
+      return e;
+    };
+    parts.push({
+      head: mk("circle", { cx: 0, cy: -24, r: 4.5, fill: c === "#FF8D24" ? "#FF8D24" : "none" }),
+      body: mk("line", { x1: 0, y1: -18, x2: 0, y2: -9 }),
+      arm1: mk("line", { x1: 0, y1: -16, x2: 0, y2: -10 }), arm2: mk("line", { x1: 0, y1: -16, x2: 0, y2: -10 }),
+      leg1: mk("line", { x1: 0, y1: -9, x2: 0, y2: 0 }), leg2: mk("line", { x1: 0, y1: -9, x2: 0, y2: 0 })
+    });
+  });
+  g.pose = phase => {
+    const s = Math.sin(phase);
+    parts.forEach(p => {
+      p.leg1.setAttribute("x2", (5 * s).toFixed(1)); p.leg2.setAttribute("x2", (-5 * s).toFixed(1));
+      p.arm1.setAttribute("x2", (-4 * s).toFixed(1)); p.arm2.setAttribute("x2", (4 * s).toFixed(1));
+    });
+  };
+  g.pose(0);
+  return g;
+}
+
+let walkAnim = [], walkSvg = null, walkRaf = 0;
+
+function stopWalkAnim() {
+  if (walkRaf) cancelAnimationFrame(walkRaf);
+  walkRaf = 0;
+  if (walkSvg) walkSvg.querySelectorAll(".walker").forEach(w => w.remove());
+}
+
+// Wege von vorn zeichnen, je Weg ein Strichmännchen; am Ziel erscheint das Schild
+function startWalkAnim() {
+  stopWalkAnim();
+  if (!walkSvg || !walkAnim.length) return;
+  const an = !!(STRICHMAENNCHEN && STRICHMAENNCHEN.zeigen && STRICHMAENNCHEN.dauer > 0);
+  walkAnim.forEach(a => {
+    const segs = [0];
+    for (let i = 1; i < a.pts.length; i++) segs.push(segs[i - 1] + Math.hypot(a.pts[i].x - a.pts[i - 1].x, a.pts[i].y - a.pts[i - 1].y));
+    a.segs = segs; a.len = segs[segs.length - 1]; a.done = !an;
+    a.lines.forEach(l => {
+      l.setAttribute("stroke-dasharray", an ? a.len + " " + (a.len + 20) : "none");
+      l.setAttribute("stroke-dashoffset", an ? a.len : 0);
+    });
+    a.show.forEach(e => e.classList.toggle("wa-hidden", an));
+    if (an) { a.fig = stickFigure("http://www.w3.org/2000/svg"); walkSvg.appendChild(a.fig); }
+  });
+  if (!an) return;
+  const speed = Math.max(...walkAnim.map(a => a.len)) / (STRICHMAENNCHEN.dauer * 1000);
+  let t0 = null;
+  const step = now => {
+    if (t0 === null) t0 = now;
+    const dist = (now - t0) * speed;
+    let offen = false;
+    walkAnim.forEach(a => {
+      if (a.done) return;
+      const d = Math.min(a.len, dist);
+      a.lines.forEach(l => l.setAttribute("stroke-dashoffset", (a.len - d).toFixed(1)));
+      let i = 1;
+      while (i < a.segs.length - 1 && a.segs[i] < d) i++;
+      const p = a.pts[i - 1], q = a.pts[i], sl = (a.segs[i] - a.segs[i - 1]) || 1, f = (d - a.segs[i - 1]) / sl;
+      const x = p.x + (q.x - p.x) * f, y = p.y + (q.y - p.y) * f;
+      if (Math.abs(q.x - p.x) > 0.5) a.dir = q.x < p.x ? -1 : 1;
+      a.fig.setAttribute("transform", `translate(${x.toFixed(1)},${y.toFixed(1)}) scale(${a.dir || 1},1)`);
+      a.fig.pose(d / 7);
+      if (d >= a.len) {
+        a.done = true;
+        a.lines.forEach(l => l.setAttribute("stroke-dasharray", "none"));
+        a.fig.remove();
+        a.show.forEach(e => e.classList.remove("wa-hidden"));
+      } else offen = true;
+    });
+    walkRaf = offen ? requestAnimationFrame(step) : 0;
+  };
+  walkRaf = requestAnimationFrame(step);
+}
+
 function showView(name) {
+  const vorher = mapView;
   mapView = name;
+  if (name === "fusswege" && vorher !== "fusswege") startWalkAnim();
+  else if (name !== "fusswege") stopWalkAnim();
   if (!mapEl) return;
   mapEl.querySelectorAll(".map-view").forEach(v => v.classList.toggle("aktiv", v.classList.contains(name)));
   const t = mapEl.querySelector(".map-title");
