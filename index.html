@@ -2,6 +2,8 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
+<!-- Sicherheit: erlaubt nur Verbindungen zu diesen Adressen. Wenn du API_PROXY unten änderst, die Adresse hier auch ändern. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://rmv-proxy.kevin-kuk.workers.dev; connect-src 'self' https://rmv-proxy.kevin-kuk.workers.dev https://verkehr.autobahn.de https://www.rmv.de; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -190,6 +192,7 @@
 // Adresse deines Zwischenservers (Cloudflare Worker), z. B. "https://rmv-proxy.DEINNAME.workers.dev"
 // Der Zwischenserver hängt den RMV-Zugangsschlüssel selbst an. Der Schlüssel steht dann NICHT mehr in dieser Datei.
 const API_PROXY = "https://rmv-proxy.kevin-kuk.workers.dev";
+// Achtung: Wird die Adresse geändert, muss sie auch oben in der Zeile "Content-Security-Policy" geändert werden.
 const ACCESS_ID = "";   // nur nötig, wenn API_PROXY leer ist (dann geht es direkt zum RMV)
 
 // Genau drei (oder beliebig viele) Haltestellen: Anzeigename + Haltestellen-ID.
@@ -1366,13 +1369,42 @@ async function stopSearch(term) {
     const items = (json.stopLocationOrCoordLocation || [])
       .map(x => x.StopLocation).filter(Boolean);
     board.style.display = "block";
-    board.innerHTML = "<section><h2>Treffer</h2>" +
-      (items.length
-        ? "<ul>" + items.map(s => `<li style="grid-template-columns:1fr"><div class="dir">${s.name}<small>ID: ${s.extId || s.id}</small></div></li>`).join("") + "</ul>"
-        : '<div class="msg">Keine Haltestelle gefunden.</div>') +
-      "</section>";
+    // Namen vom RMV nur als Text einsetzen, nie als Seitencode
+    const sec = document.createElement("section");
+    const h = document.createElement("h2");
+    h.textContent = "Treffer";
+    sec.appendChild(h);
+    if (items.length) {
+      const ul = document.createElement("ul");
+      items.forEach(s => {
+        const li = document.createElement("li");
+        li.style.gridTemplateColumns = "1fr";
+        const dir = document.createElement("div");
+        dir.className = "dir";
+        dir.textContent = s.name || "";
+        const small = document.createElement("small");
+        small.textContent = "ID: " + (s.extId || s.id || "");
+        dir.appendChild(small);
+        li.appendChild(dir);
+        ul.appendChild(li);
+      });
+      sec.appendChild(ul);
+    } else {
+      const m = document.createElement("div");
+      m.className = "msg";
+      m.textContent = "Keine Haltestelle gefunden.";
+      sec.appendChild(m);
+    }
+    board.textContent = "";
+    board.appendChild(sec);
   } catch (e) {
-    board.innerHTML = `<section><div class="msg error">Suche fehlgeschlagen: ${e.message}. Prüfe den Zugangsschlüssel.</div></section>`;
+    const sec = document.createElement("section");
+    const m = document.createElement("div");
+    m.className = "msg error";
+    m.textContent = `Suche fehlgeschlagen: ${e.message}. Prüfe den Zugangsschlüssel.`;
+    sec.appendChild(m);
+    board.textContent = "";
+    board.appendChild(sec);
   }
 }
 

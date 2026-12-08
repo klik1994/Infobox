@@ -2,6 +2,8 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
+<!-- Sicherheit: erlaubt nur Verbindungen zu diesen Adressen. Wenn du API_PROXY unten änderst, die Adresse hier auch ändern. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://rmv-proxy.kevin-kuk.workers.dev; connect-src 'self' https://rmv-proxy.kevin-kuk.workers.dev https://verkehr.autobahn.de https://www.rmv.de; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Verspätungs-Statistik</title>
 <style>
@@ -77,6 +79,7 @@
 <script>
 /* ====== HIER EINTRAGEN ====== */
 const API_PROXY = "https://rmv-proxy.kevin-kuk.workers.dev";   // derselbe Zwischenserver wie beim Monitor
+// Achtung: Wird die Adresse geändert, muss sie auch oben in der Zeile "Content-Security-Policy" geändert werden.
 const OFT_ZU_SPAET_AB = 3;      // „oft zu spät" = mehr als so viele Minuten (muss zum Worker passen)
 // Kürzungen für Haltestellen- und Richtungsnamen: [lang, kurz]
 const KUERZEN = [["Weiterstadt-Riedbahn ", ""], ["Frankfurt (Main) ", "FFM "], ["Darmstadt ", "DA "], ["Hauptbahnhof", "Hbf"], ["Bahnhof", "Bf"]];
