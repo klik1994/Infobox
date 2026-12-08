@@ -350,7 +350,8 @@ async function fetchJson(url) {
   let body = null;
   try { body = await res.json(); } catch (e) {}
   if (!res.ok) {
-    const err = new Error("HTTP " + res.status);
+    // Fehlertext vom Worker bevorzugen (z. B. "RMV antwortet nicht")
+    const err = new Error(body && typeof body.error === "string" ? body.error : "HTTP " + res.status);
     err.status = res.status;
     err.body = body;
     throw err;
