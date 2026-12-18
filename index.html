@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Abfahrten">
@@ -39,6 +41,8 @@
   }
   #clock { font-size: 44px; font-weight: 700; letter-spacing: .02em; font-variant-numeric: tabular-nums; }
   #status { font-size: 16px; color: var(--muted); }
+  .head-r { display: flex; align-items: baseline; gap: 16px; }
+  #vollbild { font: inherit; font-size: 15px; font-weight: 700; color: var(--dark); background: var(--accent); border: 0; border-radius: 8px; padding: 6px 12px; cursor: pointer; }
   #status.error { color: var(--late); }
   main {
     flex: 1; min-height: 0;
@@ -182,7 +186,10 @@
 <body>
 <header>
   <div id="clock">--:--</div>
-  <div id="status">Lade Abfahrten …</div>
+  <div class="head-r">
+    <div id="status">Lade Abfahrten …</div>
+    <button id="vollbild" type="button" hidden>⛶ Vollbild</button>
+  </div>
 </header>
 <main id="board"><div id="stops"></div><section id="hbf" hidden></section></main>
 <footer id="traffic"></footer>
@@ -238,6 +245,9 @@ const SONDERZEITEN = {
 // Testbetrieb: bis zu dieser Uhrzeit läuft der Monitor auch außerhalb der Betriebszeit ("" = aus).
 // Format "JJJJ-MM-TTTHH:MM", z. B. "2026-11-20T09:15". Läuft von selbst ab.
 const TESTBETRIEB_BIS = "";
+// Knopf "Vollbild" oben rechts: Ein Tippen schaltet Safari in den Vollbildmodus (false = Knopf aus).
+// Wird die Seite über "Zum Home-Bildschirm" als Web-App geöffnet, ist sie ohnehin ohne Leisten und der Knopf bleibt weg.
+const VOLLBILD_KNOPF = true;
 const DAILY_LIMIT = 450;          // Sicherheitsgrenze (zählt nur auf diesem Gerät)
 const DURATION_MIN = 90;     // Zeitfenster in Minuten
 const VERSPAETUNG_ROT_AB = 10;  // Minutenanzeige: pünktlich grün, ab so vielen Minuten Verspätung ganz rot (dazwischen stufenlos)
@@ -1129,6 +1139,27 @@ function buildWalkLayer(view, titleRect) {
 
 }
 
+// Vollbild: Knopf nur zeigen, wenn der Browser es kann und die Seite nicht schon ohne Leisten läuft
+function setupVollbild() {
+  const b = document.getElementById("vollbild");
+  if (!b) return;
+  const d = document, root = d.documentElement;
+  const req = root.requestFullscreen || root.webkitRequestFullscreen;
+  const isFull = () => !!(d.fullscreenElement || d.webkitFullscreenElement);
+  const standalone = navigator.standalone === true ||
+    (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches);
+  const update = () => { b.hidden = !VOLLBILD_KNOPF || !req || standalone || isFull(); };
+  b.onclick = () => {
+    try {
+      const r = req.call(root);
+      if (r && r.catch) r.catch(() => {});
+    } catch (e) {}
+  };
+  d.addEventListener("fullscreenchange", update);
+  d.addEventListener("webkitfullscreenchange", update);
+  update();
+}
+
 function aktuelleLinien(s) {
   const neu = s.linienNeu && FAHRPLANWECHSEL && new Date().toLocaleDateString("sv") >= FAHRPLANWECHSEL;
   return (neu ? s.linienNeu : s.linien) || [];
@@ -1390,6 +1421,7 @@ if (q) {
   stopSearch(q);
 } else {
   tickClock();
+  setupVollbild();
   setInterval(() => {
     tickClock(); maybeReload();
     if (FOOTER === "fahrzeit" && routeTimer && lastRouteLoad && zumBtz() !== routeDirZum) loadRoutes();   // Richtungswechsel um 12 Uhr sofort
